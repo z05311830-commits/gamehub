@@ -1,0 +1,261 @@
+TOKEN = "ВАШ_ТОКЕН_БОТА"
+
+OWNER_ID = 123456789
+
+import sqlite3
+
+db = sqlite3.connect("data/bot.db")
+sql = db.cursor()
+
+
+def create_tables():
+    sql.execute("""
+    CREATE TABLE IF NOT EXISTS admins(
+        id INTEGER PRIMARY KEY,
+        role TEXT
+    )
+    """)
+
+    sql.execute("""
+    CREATE TABLE IF NOT EXISTS users(
+        user_id INTEGER PRIMARY KEY,
+        name TEXT
+    )
+    """)
+
+    sql.execute("""
+    CREATE TABLE IF NOT EXISTS trains(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT
+    )
+    """)
+
+    sql.execute("""
+    CREATE TABLE IF NOT EXISTS slots(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        train_id INTEGER,
+        date TEXT,
+        time TEXT
+    )
+    """)
+
+    sql.execute("""
+    CREATE TABLE IF NOT EXISTS wagons(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        train_id INTEGER,
+        wagon INTEGER,
+        seats INTEGER
+    )
+    """)
+
+    sql.execute("""
+    CREATE TABLE IF NOT EXISTS bookings(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        booking_number TEXT,
+        user_id INTEGER,
+        name TEXT,
+        train TEXT,
+        date TEXT,
+        time TEXT,
+        wagon INTEGER,
+        seat INTEGER
+    )
+    """)
+
+    db.commit()
+from aiogram import Bot, Dispatcher
+from aiogram.enums import ParseMode
+from aiogram.client.default import DefaultBotProperties
+import asyncio
+
+from config import TOKEN
+from database import create_tables
+
+from handlers.start import router as start_router
+
+
+bot = Bot(
+    TOKEN,
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+)
+
+dp = Dispatcher()
+
+dp.include_router(start_router)
+
+
+async def main():
+    create_tables()
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+from aiogram import Router
+from aiogram.filters import CommandStart
+from aiogram.types import Message
+
+router = Router()
+
+
+@router.message(CommandStart())
+async def start(message: Message):
+
+    text = (
+        "🚆 Добро пожаловать!\n\n"
+        "Выберите действие:"
+    )
+
+    await message.answer(text)
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
+
+
+def main_menu():
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text="🚆 Купить билет"),
+                KeyboardButton(text="🎫 Мои билеты")
+            ],
+            [
+                KeyboardButton(text="❌ Отменить бронь")
+            ]
+        ],
+        resize_keyboard=True
+    )
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+
+def admin_menu():
+
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🚆 Добавить поезд",
+                    callback_data="add_train"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="➕ Добавить рейс",
+                    callback_data="add_slot"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📋 Брони",
+                    callback_data="bookings"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="👤 Администраторы",
+                    callback_data="admins"
+                )
+            ]
+        ]
+    )
+def add_admin(user_id, role="admin"):
+
+    sql.execute(
+        "INSERT OR REPLACE INTO admins VALUES (?,?)",
+        (user_id, role)
+    )
+
+    db.commit()
+
+
+
+def is_admin(user_id):
+
+    sql.execute(
+        "SELECT * FROM admins WHERE id=?",
+        (user_id,)
+    )
+
+    return sql.fetchone()
+
+
+
+def get_admins():
+
+    sql.execute(
+        "SELECT * FROM admins"
+    )
+
+    return sql.fetchall()
+from aiogram import Router
+from aiogram.filters import Command
+from aiogram.types import Message
+
+from config import OWNER_ID
+from database import is_admin, add_admin
+from keyboards.admin import admin_menu
+
+
+router = Router()
+
+
+
+@router.message(Command("admin"))
+async def admin_panel(message: Message):
+
+    user_id = message.from_user.id
+
+
+    if user_id == OWNER_ID:
+
+        await message.answer(
+            "👑 Панель владельца",
+            reply_markup=admin_menu()
+        )
+
+        return
+
+
+    if is_admin(user_id):
+
+        await message.answer(
+            "👮 Панель администратора",
+            reply_markup=admin_menu()
+        )
+
+        return
+
+
+    await message.answer(
+        "⛔ Нет доступа"
+    )
+
+
+
+@router.message(Command("addadmin"))
+async def add_admin_command(message: Message):
+
+    if message.from_user.id != OWNER_ID:
+        return
+
+
+    args = message.text.split()
+
+
+    if len(args) < 2:
+        await message.answer(
+            "Используйте:\n/addadmin ID"
+        )
+        return
+
+
+    user_id = int(args[1])
+
+
+    add_admin(user_id)
+
+
+    await message.answer(
+        "✅ Администратор добавлен"
+    )
+from handlers.admin import router as admin_router
+dp.include_router(start_router)
+dp.include_router(admin_router)
